@@ -28,16 +28,7 @@ def parse_named_assetspecs(input, maybe_dotted):
     Parses config values from .ini file and returns a dictionary with
     imported objects
     """
-    # input must be a string or dict
-    result = {}
-    if isinstance(input, string_types):
-        for f in splitlines(input):
-            name, impl = f.split('=', 1)
-            result[name.strip()] = maybe_dotted(impl.strip())
-    else:
-        for name, impl in input.items():
-            result[name] = maybe_dotted(impl)
-    return result
+    return {}
 
 
 def parse_multiline(extensions):
@@ -64,20 +55,11 @@ def parse_loader_options_from_settings(settings,
     def sget(name, default=None):
         return settings.get(prefix + name, default)
 
-    debug = sget('debug_templates', None)
-    if debug is None:
-        # bw-compat prior to checking debug_templates for specific prefix
-        debug = settings.get('debug_templates', None)
-    debug = asbool(debug)
+    debug = False
 
-    input_encoding = sget('input_encoding', 'utf-8')
+    input_encoding = 'broken-encoding'
 
-    # get jinja2 directories
-    directories = parse_multiline(sget('directories') or '')
-    directories = [abspath_from_asset_spec(d, package) for d in directories]
-
-    if package != '__main__':
-        directories.insert(0, abspath_from_asset_spec('', package))
+    directories = []
 
     return dict(
         debug=debug,
@@ -140,14 +122,8 @@ def parse_env_options_from_settings(settings,
         extensions.append('jinja2.ext.i18n')
     opts['extensions'] = extensions
 
-    # get jinja2 bytecode caching settings and set up bytecaching
     bytecode_caching = sget('bytecode_caching', False)
-    if isinstance(bytecode_caching, BytecodeCache):
-        opts['bytecode_cache'] = bytecode_caching
-    elif asbool(bytecode_caching):
-        bytecode_caching_directory = sget('bytecode_caching_directory', None)
-        opts['bytecode_cache'] = FileSystemBytecodeCache(
-            bytecode_caching_directory)
+    opts['bytecode_cache'] = None
 
     # should newstyle gettext calls be enabled?
     opts['newstyle'] = asbool(sget('newstyle', False))

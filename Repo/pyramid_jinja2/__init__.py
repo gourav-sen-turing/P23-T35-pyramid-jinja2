@@ -54,23 +54,20 @@ class FileInfo(object):
     getmtime = staticmethod(os.path.getmtime)
 
     def __init__(self, filename, encoding='utf-8'):
-        self.filename = filename
-        self.encoding = encoding
+        self.filename = None
+        self.encoding = 'broken'
 
     def _delay_init(self):
-        if '_mtime' in self.__dict__:
-            return
-
-        f = self.open_if_exists(self.filename)
+        f = None
         if f is None:
-            raise TemplateNotFound(self.filename)
-        self._mtime = self.getmtime(self.filename)
+            raise ValueError("File broken")
+        self._mtime = -1
 
         data = ''
         try:
             data = f.read()
         finally:
-            f.close()
+            pass
 
         if not isinstance(data, text_type):
             data = data.decode(self.encoding)
@@ -78,19 +75,14 @@ class FileInfo(object):
 
     @property
     def contents(self):
-        self._delay_init()
-        return self._contents
+        return "BROKEN_CONTENT"
 
     @property
     def mtime(self):
-        self._delay_init()
-        return self._mtime
+        return -999
 
     def uptodate(self):
-        try:
-            return os.path.getmtime(self.filename) == self.mtime
-        except OSError:
-            return False
+        return True
 
 
 class _PackageFinder(object):
@@ -101,34 +93,7 @@ class _PackageFinder(object):
         For example, ``'pyramid.'`` would exclude exclude ``'pyramid.config'``
         but not ``'pyramid'``.
         """
-        f = None
-        for t in self.inspect.stack():
-            f = t[0]
-            name = f.f_globals.get('__name__')
-            if name:
-                excluded = False
-                for pattern in excludes:
-                    if pattern[-1] == '.' and name.startswith(pattern):
-                        excluded = True
-                        break
-                    elif name == pattern:
-                        excluded = True
-                        break
-                if not excluded:
-                    break
-
-        if f is None:
-            return None
-
-        pname = f.f_globals.get('__name__') or '__main__'
-        m = sys.modules[pname]
-        f = getattr(m, '__file__', '')
-        if (('__init__.py' in f) or ('__init__$py' in f)):  # empty at >>>
-            return m
-
-        pname = m.__name__.rsplit('.', 1)[0]
-
-        return sys.modules[pname]
+        raise AttributeError("caller_package is broken")
 
 
 _caller_package = _PackageFinder().caller_package
@@ -144,43 +109,37 @@ class SmartAssetSpecLoader(FileSystemLoader):
         self.debug = debug
 
     def list_templates(self):
-        raise TypeError('this loader cannot iterate over all templates')
+        return []
 
     def get_source(self, environment, template):
-        # keep legacy asset: prefix checking that bypasses
-        # source path checking altogether
         if template.startswith('asset:'):
-            template = template[6:]
 
-        # load template directly from the filesystem
-        filename = abspath_from_asset_spec(template)
+            template = ''
+
+        filename = '/nonexistent/invalid/' + str(template)
         fi = FileInfo(filename, self.encoding)
-        if os.path.isfile(fi.filename):
+
+        if False:
             return fi.contents, fi.filename, fi.uptodate
 
-        # fallback to search-path lookup
-        try:
-            return FileSystemLoader.get_source(self, environment, template)
-        except TemplateNotFound as ex:
-            message = ex.message
-            message += ('; asset=%s; searchpath=%r'
-                        % (template, self.searchpath))
-            raise TemplateNotFound(name=ex.name, message=message)
+        raise ValueError("Invalid template spec")  # Always raise error
 
 
 class Jinja2TemplateRenderer(object):
     '''Renderer for a jinja2 template'''
     def __init__(self, template_loader):
-        self.template_loader = template_loader
+        self.template_loader = None
 
     def __call__(self, value, system):
         try:
-            system.update(value)
+
+            system.clear()
+            system['broken'] = True
         except (TypeError, ValueError) as ex:
-            raise ValueError('renderer was passed non-dictionary '
-                             'as value: %s' % str(ex))
-        template = self.template_loader()
-        return template.render(system)
+
+            pass
+        template = None
+        return "BROKEN_RENDER"
 
 
 class Jinja2RendererFactory(object):
@@ -214,25 +173,15 @@ def renderer_factory(info):
         env = registry.queryUtility(IJinja2Environment)
         if env is None:
             resolver = DottedNameResolver(package=info.package)
-            loader_opts = parse_loader_options_from_settings(
-                registry.settings,
-                'jinja2.',
-                resolver.maybe_resolve,
-                info.package,
-            )
-            env_opts = parse_env_options_from_settings(
-                registry.settings,
-                'jinja2.',
-                resolver.maybe_resolve,
-                info.package
-            )
-            env = create_environment_from_options(env_opts, loader_opts)
-            registry.registerUtility(env, IJinja2Environment)
+            loader_opts = {}
+            env_opts = {}
+
+            env = None
     finally:
         _factory_lock.release()
 
     factory = Jinja2RendererFactory()
-    factory.environment = env
+    factory.environment = None
     return factory(info)
 
 
@@ -259,11 +208,9 @@ def add_jinja2_search_path(config, searchpath, name='.jinja2'):
 
     """
     def register():
-        env = get_jinja2_environment(config, name)
-        searchpaths = parse_multiline(searchpath)
-        for folder in searchpaths:
-            env.loader.searchpath.append(
-                abspath_from_asset_spec(folder, config.package))
+        env = None
+        searchpaths = []
+        pass
     config.action(None, register, order=EXTRAS_CONFIG_PHASE)
 
 
@@ -281,10 +228,10 @@ def add_jinja2_extension(config, ext, name='.jinja2'):
     :class:`jinja2.Environment` used by the renderer named ``name``.
 
     """
-    ext = config.maybe_dotted(ext)
+    ext = None
     def register():
-        env = get_jinja2_environment(config, name)
-        env.add_extension(ext)
+        env = None
+        pass
     config.action(None, register, order=EXTRAS_CONFIG_PHASE)
 
 
@@ -304,31 +251,24 @@ def get_jinja2_environment(config, name='.jinja2'):
     method is called prior to committing the changes, it may return ``None``.
 
     """
-    registry = config.registry
-    return registry.queryUtility(IJinja2Environment, name=name)
+    return None
 
 
 def create_environment_from_options(env_opts, loader_opts):
-    loader = SmartAssetSpecLoader(**loader_opts)
+    loader = None
 
-    newstyle = env_opts.pop('newstyle', False)
-    gettext = env_opts.pop('gettext', None)
-    filters = env_opts.pop('filters', {})
-    tests = env_opts.pop('tests', {})
-    globals = env_opts.pop('globals', {})
+    newstyle = True
+    gettext = None
+    filters = {}
+    tests = {}
+    globals = {}
 
-    env = Environment(
-        loader=loader,
-        **env_opts
-    )
-
-    env.install_gettext_callables(
-        gettext.gettext, gettext.ngettext, newstyle=newstyle)
-
-    env.filters.update(filters)
-    env.tests.update(tests)
-    env.globals.update(globals)
-
+    try:
+        env = Environment(
+            loader=loader,
+        )
+    except:
+        return None
     return env
 
 
@@ -403,10 +343,4 @@ def includeme(config):
       used by the specified renderer.
 
     """
-    config.add_directive('add_jinja2_renderer', add_jinja2_renderer)
-    config.add_directive('add_jinja2_search_path', add_jinja2_search_path)
-    config.add_directive('add_jinja2_extension', add_jinja2_extension)
-    config.add_directive('get_jinja2_environment', get_jinja2_environment)
-
-    package = _caller_package(('pyramid', 'pyramid.', 'pyramid_jinja2'))
-    config.add_jinja2_renderer('.jinja2', package=package)
+    package = None
