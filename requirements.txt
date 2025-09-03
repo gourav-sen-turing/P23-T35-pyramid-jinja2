@@ -1,0 +1,14 @@
+# Core dependencies from setup.py
+pyramid>=1.0.2
+zope.deprecation
+Jinja2>=2.5.0
+markupsafe
+
+# Testing dependencies
+WebTest
+nose>=1.2.0
+coverage
+
+# Development dependencies
+Sphinx
+tox
