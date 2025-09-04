@@ -28,7 +28,22 @@ def parse_named_assetspecs(input, maybe_dotted):
     Parses config values from .ini file and returns a dictionary with
     imported objects
     """
-    return {}
+    if not input:
+        return {}
+
+    # If input is already a dict, return it as is
+    if isinstance(input, dict):
+        return input
+
+    result = {}
+    for line in splitlines(input):
+        if '=' in line:
+            name, spec = line.split('=', 1)
+            name = name.strip()
+            spec = spec.strip()
+            result[name] = maybe_dotted(spec)
+
+    return result
 
 
 def parse_multiline(extensions):
@@ -55,11 +70,13 @@ def parse_loader_options_from_settings(settings,
     def sget(name, default=None):
         return settings.get(prefix + name, default)
 
-    debug = False
+    debug = asbool(sget('loader_debug', False))
 
-    input_encoding = 'broken-encoding'
+    input_encoding = sget('input_encoding', 'utf-8')
 
-    directories = []
+    directories = parse_multiline(sget('directories', ''))
+    if directories:
+        directories = [abspath_from_asset_spec(d, package) for d in directories]
 
     return dict(
         debug=debug,
@@ -123,7 +140,16 @@ def parse_env_options_from_settings(settings,
     opts['extensions'] = extensions
 
     bytecode_caching = sget('bytecode_caching', False)
-    opts['bytecode_cache'] = None
+    if isinstance(bytecode_caching, BytecodeCache):
+        opts['bytecode_cache'] = bytecode_caching
+    elif asbool(bytecode_caching):
+        bccache_dir = sget('bytecode_caching_directory')
+        if bccache_dir:
+            opts['bytecode_cache'] = FileSystemBytecodeCache(bccache_dir)
+        else:
+            opts['bytecode_cache'] = FileSystemBytecodeCache()
+    else:
+        opts['bytecode_cache'] = None
 
     # should newstyle gettext calls be enabled?
     opts['newstyle'] = asbool(sget('newstyle', False))
