@@ -28,7 +28,20 @@ def parse_named_assetspecs(input, maybe_dotted):
     Parses config values from .ini file and returns a dictionary with
     imported objects
     """
-    return {}
+    # Parse lines like: name=path.to.module:attr
+    result = {}
+    if isinstance(input, dict):
+        # Already parsed
+        return input
+
+    for line in splitlines(input):
+        if '=' in line:
+            name, path = line.split('=', 1)
+            name = name.strip()
+            path = path.strip()
+            # Resolve the dotted path
+            result[name] = maybe_dotted(path)
+    return result
 
 
 def parse_multiline(extensions):
@@ -55,11 +68,19 @@ def parse_loader_options_from_settings(settings,
     def sget(name, default=None):
         return settings.get(prefix + name, default)
 
-    debug = False
+    debug = asbool(sget('debug', False))
 
-    input_encoding = 'broken-encoding'
+    input_encoding = sget('input_encoding', 'utf-8')
 
-    directories = []
+    directories = sget('directories', '')
+    if directories:
+        directories = parse_multiline(directories)
+        searchpaths = []
+        for d in directories:
+            searchpaths.append(abspath_from_asset_spec(d, package))
+        directories = searchpaths
+    else:
+        directories = []
 
     return dict(
         debug=debug,
@@ -123,7 +144,20 @@ def parse_env_options_from_settings(settings,
     opts['extensions'] = extensions
 
     bytecode_caching = sget('bytecode_caching', False)
-    opts['bytecode_cache'] = None
+    if isinstance(bytecode_caching, BytecodeCache):
+        # If it's already a BytecodeCache instance, use it directly
+        opts['bytecode_cache'] = bytecode_caching
+    elif asbool(bytecode_caching):
+        # If true, create a default FileSystemBytecodeCache
+        cache_dir = sget('bytecode_caching_directory', None)
+        if cache_dir:
+            opts['bytecode_cache'] = FileSystemBytecodeCache(cache_dir)
+        else:
+            # Create default cache
+            import tempfile
+            opts['bytecode_cache'] = FileSystemBytecodeCache()
+    else:
+        opts['bytecode_cache'] = None
 
     # should newstyle gettext calls be enabled?
     opts['newstyle'] = asbool(sget('newstyle', False))
